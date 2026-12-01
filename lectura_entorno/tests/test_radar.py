@@ -33,6 +33,40 @@ class RadarAppTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             return session["csrf"]
 
+    def test_articulo_individual_y_url_con_tilde(self):
+        html = '<nav><p>Menú café</p></nav><h1>Café</h1><p>El <b>café</b> es una bebida obtenida del cafeto.</p>'
+        respuesta = io.BytesIO(html.encode('utf-8'))
+        respuesta.headers = {'Content-Type': 'text/html'}
+        fuente = {'id': 1, 'nombre': 'Wikipedia', 'url': 'https://es.wikipedia.org/wiki/Café'}
+        with patch.object(worker, 'urlopen', return_value=respuesta) as abrir:
+            datos = worker._analizar_pagina_directa(fuente, solo_pagina=True)
+        self.assertEqual(abrir.call_args.args[0].full_url, 'https://es.wikipedia.org/wiki/Caf%C3%A9')
+        self.assertEqual(datos[0]['titulo'], 'Café')
+        self.assertNotIn('Menú', datos[0]['descripcion'])
+        self.assertIn('El café es', datos[0]['descripcion'])
+        with patch.object(worker, '_leer_html', return_value='<nav><p>Café</p></nav><p>Historia del fútbol</p>'):
+            self.assertEqual(worker._analizar_pagina_directa(fuente, solo_pagina=True), [])
+
+    def test_lectura_repetida_de_fuente_registrada(self):
+        self._login()
+        url = 'https://es.wikipedia.org/wiki/Caf%C3%A9'
+        html = '<h1>Café de prueba</h1><p>El café es una bebida obtenida del cafeto.</p>'
+        with app.app_context():
+            if not bd.buscar_fuente_por_url(url):
+                bd.crear_fuente_analizada('Wikipedia de prueba', url)
+            fuente = bd.buscar_fuente_por_url(url)
+            self.assertEqual(fuente['url'], url)
+            self.assertTrue(fuente['nombre'])
+        with patch.object(worker, '_leer_html', return_value=html):
+            for _ in range(2):
+                respuesta = self.client.post('/analizar-pagina', data={
+                    'csrf_token': self._csrf(), 'url': url, 'modo': 'directa'})
+                self.assertEqual(respuesta.status_code, 302)
+        with app.app_context():
+            filas = bd._ejecutar('SELECT COUNT(*) FROM senales WHERE fuente_id=? AND titulo=?',
+                                (fuente['id'], 'Café de prueba')).fetchone()
+            self.assertEqual(filas[0], 1)
+
     def test_fechas_colombianas(self):
         from app import hora_colombia
         self.assertEqual(hora_colombia("2026-12-01T14:32:25+00:00"), "01/12/2026 · 09:32 (Colombia)")
@@ -47,7 +81,8 @@ class RadarAppTests(unittest.TestCase):
         self._login()
         with patch.object(worker, "_analizar_pagina_directa", return_value=[]) as directa, patch.object(modulo_app, "urlopen") as ia:
             respuesta = self.client.post("/analizar-pagina", data={"csrf_token": self._csrf(), "url": "https://ministerio.gov.co/noticias/cafe"})
-        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIn("La página se abrió", respuesta.text)
         directa.assert_called_once()
         ia.assert_not_called()
 
@@ -101,6 +136,34 @@ class RadarAppTests(unittest.TestCase):
         self.assertTrue(excel.data.startswith(b"PK"))
         self.assertEqual(pdf.status_code, 200)
         self.assertTrue(pdf.data.startswith(b"%PDF-1.4"))
+
+    def test_decisor_ve_todos_los_estados_sin_poder_editar(self):
+        estados = ['Nueva', 'En análisis', 'Publicada', 'Cerrada']
+        with app.app_context():
+            ids = []
+            for estado in estados:
+                fila = bd._ejecutar('''INSERT INTO senales
+                    (titulo,descripcion,factor,ambito,tipo,horizonte,impacto,probabilidad,puntaje,autor,estado)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING id''',
+                    ('Café visible ' + estado, 'Información sobre producción de café', 'Económico',
+                     'Sector', 'Oportunidad', 'Corto plazo', 2, 2, 4, 'admin', estado)).fetchone()
+                ids.append(fila[0])
+            bd.obtener_conexion().commit()
+            self.assertEqual({s['id'] for s in bd.consultar_senales('admin')},
+                             {s['id'] for s in bd.consultar_senales('decisor')})
+        self._login('directivo', 'decisor123')
+        for ruta in ['/', '/analisis-cafetero', '/pestel?dimension=Econ%C3%B3mico', '/informe']:
+            respuesta = self.client.get(ruta)
+            self.assertEqual(respuesta.status_code, 200)
+            for estado in estados:
+                self.assertIn('Café visible ' + estado, respuesta.text)
+            self.assertNotIn('Registrar seguimiento', respuesta.text)
+        for ruta in ['/senal/nueva', '/analizar-pagina', '/usuarios', f'/senal/{ids[0]}/editar']:
+            self.assertEqual(self.client.get(ruta).status_code, 403)
+        self.assertEqual(self.client.post(f'/senal/{ids[0]}/editar', data={
+            'csrf_token': self._csrf(), 'accion': 'comentar', 'contenido': 'No permitido'}).status_code, 403)
+        for ruta in ['/exportar.xlsx', '/exportar.pdf']:
+            self.assertEqual(self.client.get(ruta).status_code, 200)
 
     def test_catalogo_y_esquema_pestel(self):
         self._login()
@@ -222,6 +285,25 @@ class RadarAppTests(unittest.TestCase):
         with patch.object(worker, "ejecutar_escaneo", return_value=resultado) as ejecutar:
             self.assertEqual(worker_local.ejecutar_ciclo_local(), resultado)
         ejecutar.assert_called_once_with()
+
+    def test_ia_distingue_vacio_invalido_y_bloqueo(self):
+        import app as modulo_app
+        self._login()
+        casos = [
+            ({'json': {'senales': []}}, 'La IA respondió con 0 señales PESTEL'),
+            ({'json': {'senales': [{'titulo': 'Incompleto'}]}}, 'no cumplieron los campos'),
+            ({'metadata': {'statusCode': 403}, 'json': {'senales': []}}, 'página de origen devolvió HTTP 403'),
+            ({'metadata': {'statusCode': 200}}, 'respuesta que no se pudo interpretar'),
+        ]
+        with patch.dict(os.environ, {'FIRECRAWL_API_KEY': 'test-key'}):
+            for datos, mensaje in casos:
+                with self.subTest(mensaje=mensaje), patch.object(modulo_app, 'urlopen',
+                        return_value=io.BytesIO(json.dumps({'success': True, 'data': datos}).encode())):
+                    respuesta = self.client.post('/analizar-pagina', data={
+                        'csrf_token': self._csrf(), 'url': 'https://ejemplo.org/cafe', 'modo': 'ia'})
+                self.assertEqual(respuesta.status_code, 200)
+                self.assertIn(mensaje, respuesta.text)
+                self.assertIn('value="ia" selected', respuesta.text)
 
     def test_analisis_url_y_precio_fnc_simulados(self):
         import app as modulo_app

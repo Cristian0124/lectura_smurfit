@@ -389,14 +389,24 @@ def analizar_pagina():
                 if not fuente:
                     fuente_id = bd.crear_fuente_analizada(f"Fuente consultada ({hostname})", url)
                     fuente = {"id": fuente_id, "nombre": hostname, "url": url}
-                senales = worker._analizar_pagina_directa(fuente)
+                senales = worker._analizar_pagina_directa(fuente, solo_pagina=True)
+                if not senales:
+                    flash("La página se abrió, pero no se encontró texto de artículo relacionado con café. Puede requerir JavaScript o no contener información cafetera.")
+                    return render_template("analizar.html", url=url)
                 nuevas, repetidas, actualizadas = worker._guardar_senales(
                     fuente, senales, datetime.now(timezone.utc))
                 flash(f"Consulta directa terminada: {nuevas} novedades nuevas, {actualizadas} actualizadas y {repetidas} sin cambios. No se usaron créditos de Firecrawl.")
                 return redirect(url_for("analisis_cafetero"))
-            except Exception as error:
-                app.logger.warning("No fue posible leer directamente %s (%s)", hostname, type(error).__name__)
-                flash("No fue posible leer esa página directamente. Si ofrece un RSS o listado HTML público, agrégalo como fuente institucional.")
+            except HTTPError as error:
+                flash(f"El sitio rechazó la lectura directa (HTTP {error.code}). No se guardó información de la página.")
+                return render_template("analizar.html", url=url)
+            except (URLError, TimeoutError):
+                app.logger.warning("No fue posible conectar con %s", hostname)
+                flash("No fue posible conectar con esa página. Revisa la URL y vuelve a intentarlo; el sitio también puede limitar las consultas automáticas.")
+                return render_template("analizar.html", url=url)
+            except Exception:
+                app.logger.exception("Error interno al procesar la lectura directa de %s", hostname)
+                flash("Ocurrió un error interno al procesar o guardar la página. No es necesariamente un bloqueo del sitio; revisa el registro del servidor.")
                 return render_template("analizar.html", url=url)
 
         api_key = os.environ.get("FIRECRAWL_API_KEY", "").strip()
@@ -424,10 +434,16 @@ def analizar_pagina():
                 raise ValueError("Respuesta de Firecrawl sin exito")
             datos = resultado.get("data") or {}
             metadata = datos.get("metadata") or {}
-            extraccion = datos.get("json") or {}
+            extraccion = datos.get("json")
             if isinstance(extraccion, str):
                 extraccion = json.loads(extraccion)
-            senales = extraccion.get("senales", []) if isinstance(extraccion, dict) else []
+            if not isinstance(extraccion, dict) or not isinstance(extraccion.get("senales"), list):
+                raise ValueError("Falta la lista estructurada de señales")
+            senales = extraccion["senales"]
+            estado_fuente = metadata.get("statusCode")
+            if estado_fuente is not None and int(estado_fuente) >= 400:
+                flash(f"Firecrawl respondió, pero la página de origen devolvió HTTP {estado_fuente}. No se guardaron resultados.")
+                return render_template("analizar.html", url=url)
             hostname = urlsplit(url).hostname or "Fuente web"
             title_pagina = metadata.get("title") or hostname
             fuente = bd.buscar_fuente_por_url(url)
@@ -528,8 +544,11 @@ def analizar_pagina():
                 return redirect(url_for("analisis_cafetero"))
             if duplicadas:
                 flash("La pagina ya se habia analizado; no se duplicaron sus señales.")
+            elif senales:
+                app.logger.warning("IA: %d resultados recibidos y ninguno válido para guardar", len(senales))
+                flash(f"La IA devolvió {len(senales)} resultado(s), pero no cumplieron los campos y valores requeridos para guardarlos. No es un resultado vacío de la búsqueda.")
             else:
-                flash("La pagina se extrajo, pero Firecrawl no detecto señales PESTEL suficientemente claras para guardar.")
+                flash("La IA respondió con 0 señales PESTEL. No se guardó ningún registro. Un catálogo de productos o un artículo general puede no describir acontecimientos del entorno cafetero; prueba una noticia, una norma o un informe con hechos concretos.")
         except HTTPError as error:
             if error.code in (401, 403):
                 flash("Firecrawl rechazó la solicitud. Verifica la API key y los permisos de la cuenta.")

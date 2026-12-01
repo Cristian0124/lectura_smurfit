@@ -1,11 +1,11 @@
 {% extends "base.html" %}{% block c %}
 <h2>Analizar página</h2>
-<p>Consulta enlaces de una fuente con lectura gratuita o analiza una publicación específica con IA de Firecrawl para extraer y clasificar hechos cafeteros.</p>
+<p>Lee el texto de una página con lectura gratuita o analiza una publicación específica con IA de Firecrawl para extraer y clasificar hechos cafeteros.</p>
 <p>La lectura directa no usa IA y puede incluir navegación de la página. El análisis con IA consume créditos de Firecrawl y requiere saldo disponible; sus resultados también deben revisarse.</p>
 <form method="post">
  <input type="hidden" name="csrf_token" value="{{ csrf }}">
  <label>URL de la página <input name="url" type="url" value="{{ url }}" placeholder="https://..." required maxlength="2048" style="width:min(100%,620px)"></label>
- <label>Modo de consulta <select name="modo"><option value="directa">Lectura directa · Sin créditos</option><option value="ia">Análisis con IA · Usa créditos de Firecrawl</option></select></label>
+ <label>Modo de consulta <select name="modo"><option value="directa" {{ 'selected' if request.form.get('modo', 'directa') == 'directa' }}>Lectura directa · Sin créditos</option><option value="ia" {{ 'selected' if request.form.get('modo') == 'ia' }}>Análisis con IA · Usa créditos de Firecrawl</option></select></label>
  <button type="submit">Analizar y guardar</button>
 </form>
 {% endblock %}

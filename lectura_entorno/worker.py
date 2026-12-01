@@ -8,7 +8,7 @@ from flask import session
 from datetime import date, datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-from urllib.parse import urlsplit, urljoin
+from urllib.parse import urlsplit, urljoin, urlunsplit, quote
 from html.parser import HTMLParser
 
 import bd
@@ -38,16 +38,70 @@ class _ListadoHTML(HTMLParser):
 
 
 def _leer_html(url):
+    partes = urlsplit(url)
+    url = urlunsplit((partes.scheme, partes.netloc.encode('idna').decode('ascii'),
+                     quote(partes.path, safe='/%:@'), quote(partes.query, safe='=&%/:?@+'), ''))
     solicitud = Request(url, headers={"User-Agent": "RadarCafetero/1.0"})
     with urlopen(solicitud, timeout=12) as respuesta:
         if "html" not in respuesta.headers.get("Content-Type", ""): return ""
         return respuesta.read(1_500_000).decode("utf-8", "replace")
 
 
-def _analizar_pagina_directa(fuente):
+class _ArticuloHTML(HTMLParser):
+    """Extrae título y párrafos, sin menús, scripts ni estilos."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.ocultos = []
+        self.campo = None
+        self.partes = []
+        self.titulo = ''
+        self.titulo_documento = ''
+        self.parrafos = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ('script', 'style', 'noscript', 'nav', 'header', 'footer', 'aside'):
+            self.ocultos.append(tag)
+        if not self.ocultos and tag in ('h1', 'p', 'title'):
+            self.campo, self.partes = tag, []
+
+    def handle_endtag(self, tag):
+        if self.ocultos:
+            if tag == self.ocultos[-1]:
+                self.ocultos.pop()
+            return
+        if tag == self.campo:
+            texto = ' '.join(''.join(self.partes).split())
+            if tag == 'h1' and not self.titulo:
+                self.titulo = texto
+            elif tag == 'title':
+                self.titulo_documento = texto
+            elif tag == 'p' and texto:
+                self.parrafos.append(texto)
+            self.campo = None
+
+    def handle_data(self, data):
+        if not self.ocultos and self.campo:
+            self.partes.append(data)
+
+
+def _analizar_pagina_directa(fuente, solo_pagina=False):
     """Revisa un listado oficial y hasta tres enlaces cafeteros del mismo dominio."""
+    html = _leer_html(fuente["url"])
+    if solo_pagina:
+        articulo = _ArticuloHTML()
+        articulo.feed(html)
+        texto = ' '.join(articulo.parrafos)
+        if not contiene_referencia_cafe(texto):
+            return []
+        return [{"titulo": articulo.titulo or articulo.titulo_documento or fuente['nombre'], "descripcion": texto[:1800],
+                 "implicaciones": "Contenido de referencia; revisar su pertinencia y actualidad.",
+                 "factor": "Económico", "ambito": "Sector", "tipo": "Información de seguimiento",
+                 "horizonte": "Corto plazo", "impacto": 1, "probabilidad": 1,
+                 "justificacion": "Lectura directa sin IA. Clasificación provisional para revisión manual; no confirma un acontecimiento reciente.",
+                 "evidencia": next(p for p in articulo.parrafos if contiene_referencia_cafe(p))[:500],
+                 "url_original": fuente['url'], "tipo_publicacion": "Otro"}]
     listado = _ListadoHTML()
-    listado.feed(_leer_html(fuente["url"]))
+    listado.feed(html)
     enlaces = []
     for href, titulo in listado.links:
         url = urljoin(fuente["url"], href)

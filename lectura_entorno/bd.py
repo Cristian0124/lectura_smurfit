@@ -250,8 +250,7 @@ def consultar_senales(rol, factor=None, horizonte=None, request_filter=None):
     sql = """SELECT s.*, f.nombre AS fuente, f.confiabilidad AS conf, f.url AS fuente_url
              FROM senales s LEFT JOIN fuentes f ON f.id=s.fuente_id WHERE 1=1"""
     parametros = []
-    if rol == "decisor":
-        sql += " AND s.estado='Publicada'"
+    # Los tres roles consultan todos los estados; las rutas restringen la edición.
     if factor:
         sql += " AND s.factor=?"; parametros.append(factor)
     if horizonte:
@@ -436,7 +435,7 @@ def agregar_fuente(nombre, tipo, confiabilidad, url=None):
 
 
 def buscar_fuente_por_url(url):
-    return _ejecutar("SELECT id FROM fuentes WHERE url=?", (url,)).fetchone()
+    return _ejecutar("SELECT * FROM fuentes WHERE url=?", (url,)).fetchone()
 
 
 def senal_ya_registrada(fuente_id, titulo, factor):
