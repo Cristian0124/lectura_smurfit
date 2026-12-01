@@ -2,7 +2,7 @@
 Python + Flask; ejecutable en local y desplegable con PostgreSQL y Cron.
 """
 import hashlib, io, json, logging, os, re, secrets, threading, traceback, unicodedata
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -18,6 +18,25 @@ import mercado
 import fuentes_cafeteras
 
 app = Flask(__name__)
+HORA_COLOMBIA = timezone(timedelta(hours=-5))
+
+
+@app.template_filter("hora_colombia")
+def hora_colombia(valor):
+    """Las marcas sin zona de la BD son UTC; las fechas civiles no se desplazan."""
+    if not valor:
+        return "Pendiente"
+    texto = str(valor).strip()
+    try:
+        if len(texto) == 10:
+            return date.fromisoformat(texto).strftime("%d/%m/%Y")
+        fecha = datetime.fromisoformat(texto.replace("Z", "+00:00"))
+        if fecha.tzinfo is None:
+            fecha = fecha.replace(tzinfo=timezone.utc)
+        return fecha.astimezone(HORA_COLOMBIA).strftime("%d/%m/%Y · %H:%M") + " (Colombia)"
+    except (ValueError, TypeError):
+        return "Fecha no disponible"
+
 _cache_precio_fnc = {"vence": 0, "dato": None}
 _cache_precio_ico = {"vence": 0, "dato": None}
 _actualizacion_radar_lock = threading.Lock()
@@ -360,21 +379,25 @@ def analizar_pagina():
             flash("Ingresa una URL publica valida que comience con https://")
             return render_template("analizar.html", url=url)
 
-        try:
-            import worker
-            fuente = bd.buscar_fuente_por_url(url)
-            if not fuente:
-                fuente_id = bd.crear_fuente_analizada(f"Fuente consultada ({hostname})", url)
-                fuente = {"id": fuente_id, "nombre": hostname, "url": url}
-            senales = worker._analizar_pagina_directa(fuente)
-            nuevas, repetidas, actualizadas = worker._guardar_senales(
-                fuente, senales, datetime.now(timezone.utc))
-            flash(f"Consulta directa terminada: {nuevas} novedades nuevas, {actualizadas} actualizadas y {repetidas} sin cambios. No se usaron créditos de Firecrawl.")
-            return redirect(url_for("analisis_cafetero"))
-        except Exception as error:
-            app.logger.warning("No fue posible leer directamente %s (%s)", hostname, type(error).__name__)
-            flash("No fue posible leer esa página directamente. Si ofrece un RSS o listado HTML público, agrégalo como fuente institucional.")
-            return render_template("analizar.html", url=url)
+        modo = request.form.get("modo", "directa")
+        if modo not in ("directa", "ia"):
+            abort(400)
+        if modo == "directa":
+            try:
+                import worker
+                fuente = bd.buscar_fuente_por_url(url)
+                if not fuente:
+                    fuente_id = bd.crear_fuente_analizada(f"Fuente consultada ({hostname})", url)
+                    fuente = {"id": fuente_id, "nombre": hostname, "url": url}
+                senales = worker._analizar_pagina_directa(fuente)
+                nuevas, repetidas, actualizadas = worker._guardar_senales(
+                    fuente, senales, datetime.now(timezone.utc))
+                flash(f"Consulta directa terminada: {nuevas} novedades nuevas, {actualizadas} actualizadas y {repetidas} sin cambios. No se usaron créditos de Firecrawl.")
+                return redirect(url_for("analisis_cafetero"))
+            except Exception as error:
+                app.logger.warning("No fue posible leer directamente %s (%s)", hostname, type(error).__name__)
+                flash("No fue posible leer esa página directamente. Si ofrece un RSS o listado HTML público, agrégalo como fuente institucional.")
+                return render_template("analizar.html", url=url)
 
         api_key = os.environ.get("FIRECRAWL_API_KEY", "").strip()
         if not api_key:

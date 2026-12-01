@@ -14,12 +14,14 @@ def iniciar_bucle_local():
     # Permite que la aplicación web inicialice primero la base SQLite local.
     time.sleep(5)
     while True:
+        inicio = time.monotonic()
         try:
             resultado = ejecutar_ciclo_local()
             logging.info("Revisión local terminada: %s", resultado)
         except Exception as error:
             logging.exception("Falló la revisión local del Radar (%s)", type(error).__name__)
-        time.sleep(intervalo)
+        # Cuenta los diez minutos desde el inicio; nunca solapa ciclos largos.
+        time.sleep(max(0, intervalo - (time.monotonic() - inicio)))
 
 
 if __name__ == "__main__":

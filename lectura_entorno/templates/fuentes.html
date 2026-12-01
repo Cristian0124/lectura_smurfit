@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block c %}
 <h2>Fuentes de información</h2>
 <table><thead><tr><th>Enlace consultado</th><th>Fecha de revisión</th></tr></thead><tbody>
-{% for f in lista %}<tr><td>{% if f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener">{{ f.url }}</a>{% else %}Enlace no disponible{% endif %}</td><td>{{ f.ultima_revision[:10] if f.ultima_revision else 'Pendiente' }}</td></tr>{% endfor %}
+{% for f in lista %}<tr><td>{% if f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener">{{ f.url }}</a>{% else %}Enlace no disponible{% endif %}</td><td>{{ f.ultima_revision|hora_colombia }}</td></tr>{% endfor %}
 </tbody></table>
 {% endblock %}

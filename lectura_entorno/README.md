@@ -14,7 +14,7 @@ Aplicación Flask para vigilar acontecimientos PESTEL que puedan afectar la prod
 
 ## Ejecución local
 
-En Windows, ejecuta `iniciar.bat`. Cuando `FIRECRAWL_API_KEY` está configurada, el script inicia además un worker local oculto que revisa las fuentes cada 10 minutos. También puedes usar:
+En Windows, ejecuta `iniciar.bat`. El script inicia además un worker local oculto que revisa las fuentes cada 10 minutos, contando desde el inicio de cada ciclo y sin solapar ciclos largos. La búsqueda automática usa lectura HTML directa y no consume créditos de IA. El Panel y Análisis Cafetero también solicitan revisiones cada 10 minutos mientras permanecen abiertos. Las marcas de revisión se muestran en hora colombiana (UTC−5); se conservan en UTC en la base. También puedes usar:
 
 ```sh
 pip install -r requirements.txt
@@ -22,6 +22,8 @@ python app.py
 ```
 
 SQLite usa `entorno.db` por defecto; configura `DB` para cambiar su ruta. En una base local nueva se crean las cuentas de demostración `admin/admin123`, `analista/analista123` y `directivo/decisor123`. No expongas esas credenciales.
+
+En **Analizar página**, elige **Lectura directa** (predeterminada, gratuita) o **Análisis con IA** (Firecrawl, consume créditos y requiere `FIRECRAWL_API_KEY`). Tener una clave configurada no confirma saldo. Las novedades se presentan como tarjetas desplegables; pulsa una para ver la información completa.
 
 ## Variables
 
@@ -35,7 +37,7 @@ No incluyas credenciales en el repositorio. Firecrawl aplica límites y crédito
 
 ## Render y Neon
 
-`render.yaml` define el servicio web y un Cron Job separado. Ambos requieren `DATABASE_URL`, `FIRECRAWL_API_KEY` y una `SECRET_KEY`; la inicialización de una base vacía requiere además las dos variables `INITIAL_ADMIN_*`. Render cron ejecuta en UTC. Configura los valores en ambos servicios antes de desplegar. La conexión real a Neon y Firecrawl depende de las credenciales del entorno de Render.
+`render.yaml` define el servicio web. Para búsquedas con el navegador cerrado en Render, configura por separado un Cron Job con `python worker.py` cada diez minutos (`*/10 * * * *`). Ambos requieren `DATABASE_URL`, `FIRECRAWL_API_KEY` y una `SECRET_KEY`; la inicialización de una base vacía requiere además las dos variables `INITIAL_ADMIN_*`. Render cron ejecuta en UTC. Configura los valores en ambos servicios antes de desplegar. La conexión real a Neon y Firecrawl depende de las credenciales del entorno de Render.
 
 El Worker usa Firecrawl Map para descubrir enlaces institucionales y Scrape para extraer páginas nuevas dentro del dominio de cada fuente. Guarda las URL ya consultadas para no volver a gastar créditos en la misma publicación. Cada página se analiza con criterios explícitos de relación con cultivo, producción, calidad, clima en zonas productoras, costos, precio, compra, comercialización o exportación del café. Las alertas ambientales generales solo se guardan cuando la fuente y el análisis documentan su efecto en cafetales. La vista **Fuentes de información** muestra únicamente el enlace y la fecha de revisión; su fecha corresponde a la última consulta, no confirma una publicación nueva.
 

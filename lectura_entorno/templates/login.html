@@ -1,7 +1,16 @@
 {% extends "base.html" %}{% block c %}
-<h2>Ingresar</h2>
+<style>
+main{min-height:calc(100svh - 90px);display:flex;flex-direction:column;justify-content:center;align-items:center;margin:0 auto;padding:32px 22px}
+.login-card{width:100%;max-width:420px;padding:32px;box-shadow:0 16px 48px #173b2b12;margin:0}
+.login-card h2{margin-bottom:8px}.login-card p{color:var(--muted);margin-top:0}
+.login-card input{display:block;width:100%;margin-top:7px}.login-card button{width:100%;margin-top:14px}
+.login-brand{font-size:14px;color:var(--green);font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin-bottom:20px}
+</style>
+<section class="login-card" aria-labelledby="login-title">
+<div class="login-brand">Radar Cafetero</div>
+<h2 id="login-title">Bienvenido</h2><p>Ingresa para consultar el entorno cafetero.</p>
 <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf }}">
- <label>Usuario <input name="usuario" required></label>
- <label>Clave <input name="clave" type="password" required></label>
+ <label for="usuario">Usuario</label><input id="usuario" name="usuario" autocomplete="username" required>
+ <label for="clave">Contraseña</label><input id="clave" name="clave" type="password" autocomplete="current-password" required>
  <button>Entrar</button>
-</form>{% endblock %}
+</form></section>{% endblock %}

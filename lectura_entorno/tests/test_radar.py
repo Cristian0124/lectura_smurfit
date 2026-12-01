@@ -33,6 +33,31 @@ class RadarAppTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             return session["csrf"]
 
+    def test_fechas_colombianas(self):
+        from app import hora_colombia
+        self.assertEqual(hora_colombia("2026-12-01T14:32:25+00:00"), "01/12/2026 · 09:32 (Colombia)")
+        self.assertEqual(hora_colombia("2026-12-01T02:00:00Z"), "30/11/2026 · 21:00 (Colombia)")
+        self.assertEqual(hora_colombia("2026-12-01 14:32:25"), "01/12/2026 · 09:32 (Colombia)")
+        self.assertEqual(hora_colombia("2026-12-01"), "01/12/2026")
+        self.assertEqual(hora_colombia(None), "Pendiente")
+        self.assertEqual(hora_colombia("incorrecta"), "Fecha no disponible")
+
+    def test_lectura_gratuita_no_llama_ia(self):
+        import app as modulo_app
+        self._login()
+        with patch.object(worker, "_analizar_pagina_directa", return_value=[]) as directa, patch.object(modulo_app, "urlopen") as ia:
+            respuesta = self.client.post("/analizar-pagina", data={"csrf_token": self._csrf(), "url": "https://ministerio.gov.co/noticias/cafe"})
+        self.assertEqual(respuesta.status_code, 302)
+        directa.assert_called_once()
+        ia.assert_not_called()
+
+    def test_programacion_descuenta_tiempo_del_escaneo(self):
+        import worker_local
+        with patch.object(worker_local, "ejecutar_ciclo_local", return_value={}), patch.object(worker_local.time, "monotonic", side_effect=[0, 45]), patch.object(worker_local.time, "sleep", side_effect=[None, InterruptedError]) as dormir, patch.dict(os.environ, {"RADAR_FRECUENCIA_LOCAL_SEGUNDOS": "600"}):
+            with self.assertRaises(InterruptedError):
+                worker_local.iniciar_bucle_local()
+        self.assertEqual(dormir.call_args_list[-1].args, (555,))
+
     def test_login_permiso_y_csrf(self):
         self.assertEqual(self.client.get("/").status_code, 302)
         self._login("analista", "analista123")
@@ -170,9 +195,9 @@ class RadarAppTests(unittest.TestCase):
             contenido = respuesta_mapa if solicitud.full_url.endswith("/map") else payload
             return io.BytesIO(contenido)
         with app.app_context(), patch.object(worker, "urlopen", side_effect=firecrawl_simulado):
-            resultado = worker.ejecutar_escaneo()
-        self.assertEqual(resultado["errores"], 0)
-        self.assertGreaterEqual(resultado["nuevas"], 1)
+            extraidas = worker._analizar_pagina_fuente(fuente, "test-key")
+            nuevas, _, _ = worker._guardar_senales(fuente, extraidas, worker.datetime.now(worker.timezone.utc))
+        self.assertGreaterEqual(nuevas, 1)
         self.assertEqual(len(paginas_extraidas), 1)
         with app.app_context():
             self.assertTrue(bd.pagina_fuente_ya_revisada("https://www.ideam.gov.co/boletin-prueba"))
@@ -202,6 +227,7 @@ class RadarAppTests(unittest.TestCase):
         import app as modulo_app
         self._login()
         csrf = self._csrf()
+        os.environ["FIRECRAWL_API_KEY"] = "test-key"
         senal = {"titulo": "Cambio en requisitos de exportación de café", "descripcion": "La entidad publica un requisito.",
             "implicaciones": "Verificar documentación antes de exportar.", "factor": "Legal", "ambito": "Sector",
             "tipo": "Información de seguimiento", "horizonte": "Corto plazo", "impacto": 2,
@@ -215,28 +241,24 @@ class RadarAppTests(unittest.TestCase):
             "json": {"senales": [senal]}}}).encode()
         with patch.object(modulo_app, "urlopen", side_effect=lambda *args, **kwargs: io.BytesIO(payload)):
             respuesta = self.client.post("/analizar-pagina", data={"csrf_token": csrf,
-                "url": "https://ministerio.gov.co/noticias/cafe"})
+                "url": "https://ministerio.gov.co/noticias/cafe", "modo": "ia"})
         self.assertEqual(respuesta.status_code, 302)
         panel_texto = self.client.get("/").text
         self.assertIn("Radar Cafetero", panel_texto)
         self.assertIn("Resolución 123 de 2026", panel_texto)
 
-        modulo_app._cache_precio_fnc.update(vence=0, dato=None)
-        os.environ["FIRECRAWL_API_KEY"] = "test-key"
-        precio = json.dumps({"success": True, "data": {"json": {"valor": 2000000,
-            "fecha": "2026-11-09", "unidad": "COP/carga de 125 kg"}}}).encode()
-        with patch.object(modulo_app, "urlopen", side_effect=lambda *args, **kwargs: io.BytesIO(precio)):
+        precios = {"precio_interno": {"valor": 2000000, "fecha": "2026-11-09"},
+                   "bolsa_ny": {"valor": 250.25, "fecha": "2026-11-09"},
+                   "fuente": "FNC", "url": "https://federaciondecafeteros.org/inicio/",
+                   "consultado": "2026-11-09T14:00:00+00:00"}
+        with patch.object(modulo_app.mercado, "obtener_precios_fnc", return_value=precios):
             respuesta_precio = self.client.post("/api/precio-fnc", data={"csrf_token": self._csrf()})
+            respuesta_ico = self.client.post("/api/precio-ico", data={"csrf_token": self._csrf()})
         self.assertEqual(respuesta_precio.status_code, 200)
         self.assertEqual(respuesta_precio.json["valor"], 2000000)
-
-        modulo_app._cache_precio_ico.update(vence=0, dato=None)
-        ico = json.dumps({"success": True, "data": {"json": {"valor": 250.25,
-            "fecha": "2026-11-09", "unidad": "US cents/lb"}}}).encode()
-        with patch.object(modulo_app, "urlopen", side_effect=lambda *args, **kwargs: io.BytesIO(ico)):
-            respuesta_ico = self.client.post("/api/precio-ico", data={"csrf_token": self._csrf()})
         self.assertEqual(respuesta_ico.status_code, 200)
-        self.assertEqual(respuesta_ico.json["unidad"], "US cents/lb")
+        self.assertEqual(respuesta_ico.json["valor"], 250.25)
+
 
 
 if __name__ == "__main__":

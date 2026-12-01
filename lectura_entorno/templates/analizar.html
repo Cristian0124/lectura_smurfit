@@ -1,11 +1,11 @@
 {% extends "base.html" %}{% block c %}
 <h2>Analizar página</h2>
-<p>Ingresa una publicación oficial o una URL pública especializada. Firecrawl extrae hechos relacionados con la producción o comercialización del café colombiano y los clasifica por PESTEL. También puede detectar alertas climáticas regionales aunque su título no mencione café.</p>
-<p>Las señales automáticas quedan en estado Nueva para revisión. Se conservan la evidencia, el enlace original y las fechas que la fuente proporciona. Los campos que no se puedan verificar se indican como no disponibles; el registro manual permanece independiente.</p>
-<p>La extracción estructurada y el control de inyección consumen créditos de Firecrawl por página.</p>
+<p>Consulta enlaces de una fuente con lectura gratuita o analiza una publicación específica con IA de Firecrawl para extraer y clasificar hechos cafeteros.</p>
+<p>La lectura directa no usa IA y puede incluir navegación de la página. El análisis con IA consume créditos de Firecrawl y requiere saldo disponible; sus resultados también deben revisarse.</p>
 <form method="post">
  <input type="hidden" name="csrf_token" value="{{ csrf }}">
  <label>URL de la página <input name="url" type="url" value="{{ url }}" placeholder="https://..." required maxlength="2048" style="width:min(100%,620px)"></label>
+ <label>Modo de consulta <select name="modo"><option value="directa">Lectura directa · Sin créditos</option><option value="ia">Análisis con IA · Usa créditos de Firecrawl</option></select></label>
  <button type="submit">Analizar y guardar</button>
 </form>
 {% endblock %}
