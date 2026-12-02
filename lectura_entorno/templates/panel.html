@@ -8,6 +8,12 @@
 .news>summary{display:block;cursor:pointer;padding:22px;list-style:none}.news>summary::-webkit-details-marker{display:none}
 .news>summary:focus-visible{outline:3px solid #88aa91;outline-offset:-4px;border-radius:16px}
 .news-category{display:block;color:var(--green);font-size:14px;font-weight:600;margin-bottom:12px}
+.news-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.news-heading .news-category{flex:1 1 160px;margin:0}
+.risk-badge{display:inline-block;flex:0 0 auto;padding:5px 9px;border:1px solid;border-radius:8px;font-size:14px;font-weight:700;white-space:nowrap}
+.risk-badge.Alto{color:#8b2922;background:#fff0ee;border-color:#ebbbb5}
+.risk-badge.Medio{color:#79500c;background:#fff5d9;border-color:#e6cf97}
+.risk-badge.Bajo{color:#24543d;background:#eaf4ed;border-color:#b9d7c2}
 .news-title{display:block;font-size:20px;font-weight:700;line-height:1.35;color:var(--green-dark);overflow-wrap:anywhere}
 .news-preview{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:var(--muted);margin-top:12px}
 .news-source{display:block;font-size:14px;margin-top:18px;color:var(--muted)}
@@ -21,7 +27,7 @@
 {% macro pintar_senales(lista) %}
 {% if not lista %}<p>No hay publicaciones cafeteras en esta categoría para los filtros seleccionados.</p>{% else %}
 <div class="news-grid">{% for s in lista %}<details class="news" id="senal-{{ s.id }}"><summary>
-<span class="news-category">{{ s.factor }} · {{ s.tipo }} · Estado: {{ s.estado }}</span>
+<span class="news-heading"><span class="news-category">{{ s.factor }} · {{ s.tipo }} · Estado: {{ s.estado }}</span><span class="risk-badge {{ nivel(s.puntaje) }}">Riesgo {{ nivel(s.puntaje)|lower }} · {{ s.puntaje }}/25</span></span>
 <span class="news-title">{{ s.titulo }}</span>
 <span class="news-preview">{{ (s.descripcion or 'Sin resumen disponible.')|truncate(150) }}</span>
 <span class="news-source">{{ s.fuente or 'Fuente sin identificar' }}</span>
